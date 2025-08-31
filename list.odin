@@ -56,24 +56,28 @@ cons_array :: proc(l: ^List($T), els: []T, allocator := context.allocator) -> ^L
 
 // Create a new list by concatenating two lists
 cons_list :: proc(l1: ^List($T), l2: ^List(T), allocator := context.allocator) -> ^List(T) {
-	if l1 == nil {
-		return copy_list(l2, allocator)
-	}
 	if l2 == nil {
-		return copy_list(l1, allocator)
+		return l1
 	}
 
 	// Deep copy of first list
 	first_copy := copy_list(l1, allocator)
 
+	// Deep copy of second list
+	second_copy := copy_list(l2, allocator)
+
 	// Find the end of the first list
+	if first_copy == nil {
+		return second_copy
+	}
+
 	curr := first_copy
 	for curr.tail != nil {
 		curr = curr.tail
 	}
 
 	// Connect the lists
-	curr.tail = copy_list(l2, allocator)
+	curr.tail = second_copy
 	return first_copy
 }
 
@@ -169,14 +173,20 @@ map_list :: proc(l: ^List($T), f: proc(_: T) -> $U, allocator := context.allocat
 	}
 
 	result: ^List(U) = nil
-	curr := l
+	elements := make([dynamic]U, 0, 16, allocator)
+	defer delete(elements)
 
-	for curr != nil {
-		result = cons_single(result, f(curr.head), allocator)
-		curr = curr.tail
+	// Collect all mapped elements in original order
+	for curr := l; curr != nil; curr = curr.tail {
+		append(&elements, f(curr.head))
 	}
 
-	return reverse(result, allocator)
+	// Build the list in reverse
+	for i := len(elements) - 1; i >= 0; i -= 1 {
+		result = cons_single(result, elements[i], allocator)
+	}
+
+	return result
 }
 
 // Filter elements from a list based on a predicate
@@ -186,16 +196,22 @@ filter :: proc(l: ^List($T), pred: proc(_: T) -> bool, allocator := context.allo
 	}
 
 	result: ^List(T) = nil
-	curr := l
+	elements := make([dynamic]T, 0, 16, allocator)
+	defer delete(elements)
 
-	for curr != nil {
+	// Collect all elements that match the predicate in original order
+	for curr := l; curr != nil; curr = curr.tail {
 		if pred(curr.head) {
-			result = cons_single(result, curr.head, allocator)
+			append(&elements, curr.head)
 		}
-		curr = curr.tail
 	}
 
-	return reverse(result, allocator)
+	// Build the list in reverse
+	for i := len(elements) - 1; i >= 0; i -= 1 {
+		result = cons_single(result, elements[i], allocator)
+	}
+
+	return result
 }
 
 // Fold a list from the right
@@ -274,25 +290,15 @@ at :: proc(l: ^List($T), index: int) -> (T, bool) {
 
 // Append an element to the end of a list
 append_list :: proc(l: ^List($T), el: T, allocator := context.allocator) -> ^List(T) {
-	if l == nil {
+	copy := copy_list(l, allocator)
+
+	if copy == nil {
 		return init(el, allocator)
 	}
 
-	result := new(List(T), allocator)
-	result.head = l.head
-	result.tail = nil
-
-	curr := result
-	src := l.tail
-
-	for src != nil {
-		node := new(List(T), allocator)
-		node.head = src.head
-		node.tail = nil
-
-		curr.tail = node
-		curr = node
-		src = src.tail
+	curr := copy
+	for curr.tail != nil {
+		curr = curr.tail
 	}
 
 	new_node := new(List(T), allocator)
@@ -300,7 +306,7 @@ append_list :: proc(l: ^List($T), el: T, allocator := context.allocator) -> ^Lis
 	new_node.tail = nil
 	curr.tail = new_node
 
-	return result
+	return copy
 }
 
 // Take the first n elements from a list
